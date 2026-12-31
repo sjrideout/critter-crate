@@ -37,6 +37,11 @@ jobs:
           name: playwright-traces
           path: test-results
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: critter-crate-dist
+          path: dist
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
@@ -75,3 +80,19 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v5
+
+  deploy-worker:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: critter-crate-dist
+          path: dist
+      - name: Deploy to Cloudflare Workers
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: 46afa50c9ac72739c7fef8822be82e33

@@ -1,5 +1,6 @@
 // Modals, focus trapping, menus, map, game picker, daily result cards, and postcard export.
 import * as THREE from 'three';
+import type { Kind } from './rules';
 import { LOOK, Cubes } from './cubes';
 import { Animals } from './animals';
 import { ISLANDS, LEVELS } from './levels';
@@ -207,11 +208,14 @@ export function unlockSecret(go?: () => void) {
   );
 }
 
+export const cubeRow = (k: Kind) =>
+  `<div class="cu"><img alt="" src="${cubePic(k)}"><div><b>${LOOK[k].name}</b>${LOOK[k].rule}</div></div>`;
+
 export function guide() {
   modal(
     'The cubes',
     (['plain', ...(['sleepy', 'friend', 'shy', 'dizzy', 'frost'] as const).filter(k => Save.met.includes(k))] as const)
-      .map(k => `<div class="cu"><img alt="" src="${cubePic(k)}"><div><b>${LOOK[k].name}</b>${LOOK[k].rule}</div></div>`)
+      .map(cubeRow)
       .join('') + '<p>A bump wastes a move. Bonking the animal wastes two.</p>',
     [['Got it', null, true]]
   );
@@ -836,6 +840,11 @@ export function picker() {
     q.append(b, p);
     $('today').replaceChildren(c, q);
     $('today').classList.toggle('got', !!done);
+    // It is a big puzzle, so a new player finds the games first and this below them
+    const fresh = !done && App.wins() < 3;
+    if (fresh) p.textContent = 'A big one! Best after a few levels';
+    $('today').classList.toggle('later', fresh);
+    (fresh ? $('cards') : $('stampt')).after($('today'));
   }
   $('cards').replaceChildren(
     ...MODES.map(([id, name, what]) => {
@@ -902,6 +911,7 @@ export function leave(go: () => void) {
     return nav.endingComic(on);
   }
   if (!Save.secret && (Save.done[27] || Save.keeps.length >= 4)) return unlockSecret(on);
-  if (Phone.can && !Save.app) return Phone.card(go);
   go();
+  // The first wins belong to the animals, so this waits a little, and for the map or the game list to open
+  if (Phone.can && !Save.app && App.wins() >= 3 && ['map', 'modes'].includes(document.body.dataset.s!)) Phone.card();
 }

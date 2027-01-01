@@ -37,7 +37,7 @@ import {
   wild,
   wobble
 } from './stage';
-import { guide, map, menu, modal, picker } from './ui';
+import { cubeRow, guide, map, menu, modal, picker } from './ui';
 
 // The crate being played.
 export interface Game {
@@ -721,10 +721,11 @@ export function lost() {
 }
 
 function meet(ks: Kind[]) {
-  const k = ks.shift()!;
-  Save.met.push(k);
+  Save.met.push(...ks);
   keep();
-  modal(LOOK[k].name, `<img alt="" src="${cubePic(k)}"><p>${LOOK[k].rule}</p>`, [['Got it', () => ks.length && meet(ks), true]]);
+  const [k] = ks;
+  if (ks.length > 1) modal('New cubes', ks.map(cubeRow).join(''), [['Got it', null, true]]);
+  else modal(LOOK[k].name, `<img alt="" src="${cubePic(k)}"><p>${LOOK[k].rule}</p>`, [['Got it', null, true]]);
 }
 
 export function pause() {

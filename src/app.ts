@@ -254,6 +254,11 @@ export const App = {
     while (d[i]) i++;
     return i;
   },
+  // How many levels have been won, in every game together.
+  wins() {
+    const M = this.S.modes;
+    return [this.S.done, M.stacks.done, M.snack.done, M.trio.done].reduce((n, d) => n + Object.keys(d).length, 0) + (M.drop.best ? 1 : 0);
+  },
   tries(m: Levelled, i: number) {
     return this.S.modes[m].tries[i] || 0;
   },

@@ -74,6 +74,24 @@ test('Crate Rescue: a crate put aside in this version carries on', async ({ page
   expect(await page.evaluate(() => __crate.G.s.left.size)).toBe(left);
 });
 
+test('a new player finds the games first, and the Puzzle of the Day below them', async ({ page, start }) => {
+  await start({ story: true, done: { 0: 3 }, met: [] });
+  const order = () =>
+    page.evaluate(() => [...document.querySelector('#picker')!.children].map(e => e.id).filter(id => id === 'today' || id === 'cards'));
+  await page.evaluate(() => __crate.picker());
+  expect(await order()).toEqual(['cards', 'today']);
+  // All the new cubes in one card, not one card each
+  await page.locator('#today').tap();
+  await expect(page.locator('#vh')).toHaveText('New cubes');
+  await page.locator('#vr button').tap();
+  await expect(page.locator('#veil')).toBeHidden();
+  await page.evaluate(() => {
+    for (const i of [1, 2]) __crate.Save.done[i] = 3;
+    __crate.picker();
+  });
+  expect(await order()).toEqual(['today', 'cards']);
+});
+
 test('Puzzle of the Day: win it, see the result, and keep the streak', async ({ page, start }) => {
   await page.clock.setFixedTime(new Date('2027-01-06T10:00:00'));
   await start({ ...MET, done: { 0: 3 }, days: { 120823: { m: 40, o: 0, n: 3, t: 1, k: 4, q: '00000000' } } });

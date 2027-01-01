@@ -128,3 +128,4 @@ footer button,#mfoot button{min-height:50px;min-width:124px;padding:0 14px;font-
 #cards canvas,#cards button:last-child canvas{aspect-ratio:1.74}
 }
 @media(max-height:410px){#goals canvas,#goals.five canvas{width:29px;height:29px}#goals,#goals.five{padding:3px 8px;gap:1px 8px;font-size:15px}[data-s=mini],[data-s=play]{gap:6px 0!important}#msay,#say{font-size:14px;padding:6px 9px;line-height:1.15}#mfoot button,footer button{min-height:46px}#veil .card{padding-block:10px 14px}#vb .scene{max-width:320px}#vb>img.card-pic{max-height:50vh}#cards canvas,#cards button:last-child canvas{aspect-ratio:2.1}#today{min-height:46px}#picker{padding-block:6px 9px}#stampt{font-size:14px;margin:2px 0 5px}}
+#today.later{margin:12px 0 0;background:var(--paper);border-color:var(--edge);box-shadow:0 4px 0 #b98f6b,inset 0 2px 0 #fff}

@@ -40,7 +40,7 @@ export const Trio = {
       out = G.tiles.filter(t => !t.on).length - G.tray.length - G.shelf.length;
     App.hud({
       level: this.level,
-      info: G.tray.length + '/7 packed',
+      info: G.tray.length + '/7 slots full',
       low: G.tray.length > 5,
       bar: out / all,
       lost: this.helps,

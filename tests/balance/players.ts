@@ -4,7 +4,7 @@ import { rng } from '../../src/rules';
 import type { StackGame } from '../../src/stackssim';
 import type { TrioGame } from '../../src/triosim';
 import { BALLS, BOX, type DropSim } from '../../src/dropsim';
-import { SNACK, SnackSim, type SnackDef, type Step } from '../../src/snacksim';
+import { SNACK, SnackSim, type Side, type SnackDef, type Step } from '../../src/snacksim';
 
 type R = () => number;
 
@@ -139,71 +139,46 @@ export function drop(s: DropSim, R: R, sloppy = 14, most = 500) {
   return { score: s.score, drops: n, big: s.big };
 }
 
-// Snack Snapper: play a plan, with every tap landing a little early or late.
-export function play(def: SnackDef, plan: Step[], max = 12) {
-  const s = new SnackSim(def),
-    q = [...plan].sort((a, b) => a[0] - b[0]);
+const gauss = (R: R) => Math.sqrt(-2 * Math.log(R() + 1e-9)) * Math.cos(6.283 * R());
+// Snack Snapper: play a plan as written.
+export function play(def: SnackDef, plan: Step[], max = 16) {
+  const s = new SnackSim(def);
   let i = 0;
-  while (!s.end && s.t < max) {
-    while (i < q.length && q[i][0] <= s.t) {
-      s.act(q[i][1], q[i][2]);
-      i++;
-    }
+  while (!s.fed && s.t < max) {
+    while (i < plan.length && plan[i][0] <= s.t) s.sneeze(plan[i][1], plan[i++][2]);
     s.step();
   }
   return s;
 }
-export function relaxed(def: SnackDef, plan: Step[], runs = 60, seed = 1, wobble = 0.13) {
-  const R = rng(seed),
-    P = SNACK.PACE,
-    g = () => Math.sqrt(-2 * Math.log(R() + 1e-9)) * Math.cos(6.283 * R());
-  let fed = 0,
-    full = 0;
-  for (let k = 0; k < runs; k++) {
-    let last = -9;
-    const p = [...plan]
-      .sort((a, b) => a[0] - b[0])
-      .map(([t, a, i]): Step => {
-        last = Math.max(last + 0.45 * P, 0.05, t + g() * wobble * P);
-        return [last, a, i];
-      });
-    const s = play(def, p);
-    if (s.end === 'fed') {
-      fed++;
-      if (s.got.every(Boolean)) full++;
-    }
-  }
-  return { fed: fed / runs, full: full / runs };
-}
-// Someone who has not worked it out: does everything once, in any order, at any moment.
-export function guess(def: SnackDef, runs = 400, seed = 1) {
+// Follows a plan, with every tap a little early or late and a little high or low. Returns how often that feeds the animal.
+export function relaxed(def: SnackDef, plan: Step[], runs = 60, seed = 1) {
   const R = rng(seed);
-  let fed = 0,
-    stars = 0,
-    full = 0;
+  let fed = 0;
   for (let k = 0; k < runs; k++) {
-    const all: Step[] = [];
-    def.ropes.forEach((r, i) => {
-      all.push([0, 'cut', i]);
-      if (r.gear && R() < 0.6) all.push([0, 'gear', i]);
-    });
-    def.puff.forEach((_, i) => R() < 0.6 && all.push([0, 'puff', i]));
-    for (let i = all.length - 1; i > 0; i--) {
-      const j = Math.floor(R() * (i + 1));
-      [all[i], all[j]] = [all[j], all[i]];
-    }
-    let t = 0.3;
-    for (const a of all) {
-      a[0] = t;
-      t += 0.3 + R() * 1.5;
-    }
-    const s = play(def, all);
-    if (s.end === 'fed') {
-      fed++;
-      const n = s.got.filter(Boolean).length;
-      stars += n;
-      if (n === s.got.length) full++;
-    }
+    let last = 0;
+    const p = plan.map(([t, way, y]): Step => [(last = Math.max(last + 0.3, t + gauss(R) * 0.13 * SNACK.PACE)), way, y + gauss(R) * 8]);
+    if (play(def, p).fed) fed++;
   }
-  return { fed: fed / runs, full: full / runs };
+  return fed / runs;
+}
+// Someone without a plan: undoes the bows in any order, then blows towards the animal until the snack gets there.
+export function hasty(def: SnackDef, seed: number, most = 40) {
+  const R = rng(seed),
+    s = new SnackSim(def);
+  let next = 0.4;
+  while (!s.fed && s.sneezes < most && s.t < 90) {
+    if (s.t >= next) {
+      const on = s.ropes.filter(r => r.on);
+      if (on.length) {
+        s.sneeze(R() < 0.5 ? 1 : -1, on[Math.floor(R() * on.length)].y + gauss(R) * 8);
+        next = s.t + 0.9;
+      } else if (Math.abs(s.vx) < 45 && (Math.abs(s.x - def.crit[0]) > 34 || s.rest)) {
+        const way = s.x < def.crit[0] ? 1 : -1;
+        s.sneeze(R() < 0.12 ? (-way as Side) : way, s.y + gauss(R) * 8);
+        next = s.t + 0.8;
+      }
+    }
+    s.step();
+  }
+  return s;
 }

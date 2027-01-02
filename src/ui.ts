@@ -9,6 +9,7 @@ import { Sound } from './sound';
 import { Music } from './music';
 import { Sky } from './sky';
 import { Flat, type G2 } from './play2d';
+import { Snapper } from './snapper';
 import { Trio } from './trio';
 import { App, DAILY, MODES, type Button, type Levelled, type ModeId } from './app';
 import { $, DAY, IPHONE, Save, STAR, buzz, calm, clampN, dayLog, keep, streak, upTo, type Item, type Scene, type Screen } from './save';
@@ -698,28 +699,23 @@ function art(m: ModeId, c: HTMLCanvasElement) {
     });
   }
   if (m === 'snack') {
-    g.lineWidth = 6;
-    g.strokeStyle = '#b07a4c';
-    g.beginPath();
-    g.moveTo(W * 0.3, 0);
-    g.quadraticCurveTo(W * 0.4, H * 0.2, W * 0.42, H * 0.34);
-    g.moveTo(W * 0.56, 0);
-    g.lineTo(W * 0.43, H * 0.34);
-    g.stroke();
-    const b = H * 0.15;
-    g.fillStyle = '#ff9db0';
-    g.beginPath();
-    g.arc(W * 0.42, H * 0.44, b, 0, 7);
-    g.fill();
-    g.lineWidth = 4;
-    g.strokeStyle = '#8a4a5a';
-    g.stroke();
+    // Nimbus sneezes, and the snack sails to a hungry animal
+    hill('#9ad67f');
+    im(App.body(24), W * 0.17, H * 0.42, H * 0.66);
     g.strokeStyle = '#fff';
-    g.lineWidth = 5;
-    g.beginPath();
-    for (let i = 0; i < 26; i++) g.lineTo(W * 0.42 + (Math.cos(i * 0.5) * i * b) / 32, H * 0.44 + (Math.sin(i * 0.5) * i * b) / 32);
-    g.stroke();
-    im(App.body(3), W * 0.68, H * 0.66, H * 0.82);
+    for (const [y, len, w] of [
+      [0.34, 0.17, 4],
+      [0.43, 0.22, 6],
+      [0.52, 0.15, 4]
+    ]) {
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(W * 0.31, H * y);
+      g.quadraticCurveTo(W * (0.31 + len / 2), H * (y - 0.06), W * (0.31 + len), H * y);
+      g.stroke();
+    }
+    Snapper.snack(g, W * 0.56, H * 0.62, H * 0.0055);
+    im(App.body(3), W * 0.8, H * 0.66, H * 0.74);
   }
   if (m === 'trio') {
     g.fillStyle = '#a8693f';

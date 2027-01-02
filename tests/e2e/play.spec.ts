@@ -160,29 +160,8 @@ function playFlat([mode, level]: [string, number]) {
     },
     snack() {
       if (M.over) return run(6);
-      const s = M.sim,
-        def = M.def,
-        step = def.plan[M.at],
-        X = (x: number) => M.ox + x * M.k,
-        Y = (y: number) => M.oy + y * M.k;
-      if (step && s.t >= step[0] - 1e-6) {
-        const [, what, i] = step;
-        if (what === 'cut') {
-          // Ropes can cross, so swipe where this one is farthest from the others.
-          const p = M.ropePts(s.ropes[i], s.x, s.y),
-            rest = s.ropes.filter((r: any, j: number) => r.on && j !== i).flatMap((r: any) => M.ropePts(r, s.x, s.y)),
-            room = (q: number[]) => Math.min(99, ...rest.map((r: number[]) => Math.hypot(r[0] - q[0], r[1] - q[1]))),
-            at = [5, 4, 6, 3, 7, 2, 8].sort((u, v) => room(p[v]) - room(p[u]))[0],
-            [a, b] = [p[at], p[at + 1]],
-            mx = X((a[0] + b[0]) / 2),
-            my = Y((a[1] + b[1]) / 2),
-            dx = a[1] - b[1],
-            dy = b[0] - a[0],
-            q = 9 / Math.hypot(dx, dy);
-          drag(mx - dx * q, my - dy * q, mx + dx * q, my + dy * q);
-        } else if (what === 'puff') tap(X(def.puff[i][0] + def.puff[i][2] * 22), Y(def.puff[i][1]));
-        else tap(X(def.ropes[i].a[0]), Y(def.ropes[i].a[1]));
-      }
+      const step = M.def.plan[M.sim.sneezes];
+      if (step && M.sim.t >= step[0] - 1e-6) tap(M.ox + (step[1] > 0 ? 60 : 300) * M.k, M.oy + step[2] * M.k);
       run();
     },
     drop() {
@@ -246,6 +225,32 @@ for (const [mode, level, title] of [
     expect(await page.evaluate(playFlat, [mode, level - 1] as [string, number])).toMatch(title);
     await expect(page.locator('.st')).toHaveAttribute('aria-label', /of 3 stars/);
   });
+
+// Snack Snapper's levels were remade in January 2027. Stars earned before that stay, and a worse game never takes one away.
+test('Snack Snapper: wasted sneezes cost stars, but not the ones already earned', async ({ page, start }) => {
+  await start({ ...MET, done: { 0: 3 }, taught: ['snack', 'puff2'], modes: { snack: { done: { 0: 3, 2: 2, 29: 3 }, tries: {} } } });
+  const info = await page.evaluate(() => {
+    const M = __crate.Modes.snack;
+    __crate.play('snack', 0);
+    const tap = (way: number, y: number) => {
+      const at = [M.ox + (way > 0 ? 60 : 300) * M.k, M.oy + y * M.k];
+      M.down(...at);
+      M.up(...at);
+    };
+    for (let i = 0; i < 4; i++) tap(1, 540); // over the grass, where there is nothing to blow
+    const from = M.sim.t;
+    for (const [t, way, y] of M.def.plan) {
+      while (M.sim.t < from + t) __crate.Flat.frame(1 / 60);
+      tap(way, y);
+    }
+    while (!M.over && M.sim.t < 30) __crate.Flat.frame(1 / 60);
+    return document.getElementById('minf')!.textContent;
+  });
+  expect(info).toBe('Sneezes 6/2');
+  await expect(page.locator('#vh')).toHaveText('Level 1 done!');
+  await expect(page.locator('.st')).toHaveAttribute('aria-label', '1 of 3 stars');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('critter-crate')!).modes.snack.done)).toEqual({ 0: 3, 2: 2, 29: 3 });
+});
 
 test('secret game Starlight unlocks by tapping the title critter 5 times and appears in picker', async ({ page, start }) => {
   await start({ ...MET, done: { 0: 3 } });

@@ -55,10 +55,28 @@ describe('Tray Trio', { timeout: 120_000 }, () => {
 });
 describe('Snack Snapper', { timeout: 120_000 }, () => {
   it('no level needs split-second taps', () => {
-    SNACK_LEVELS.forEach((d, i) => expect(P.relaxed(d, d.plan, 100, 7).fed, `level ${i + 1}`).toBeGreaterThan(0.85));
+    SNACK_LEVELS.forEach((d, i) => expect(P.relaxed(d, d.plan, 100, 7), `level ${i + 1}`).toBeGreaterThan(0.85));
   });
-  it('from the sixth level on, guessing rarely works', () => {
-    SNACK_LEVELS.forEach((d, i) => i > 4 && expect(P.guess(d, 200).fed, `level ${i + 1}`).toBeLessThan(0.25));
+  it('the plan earns three stars', () => {
+    SNACK_LEVELS.forEach((d, i) => expect(P.play(d, d.plan), `level ${i + 1}`).toMatchObject({ fed: true, stars: 3 }));
+  });
+  it('nobody gets stuck: sneezing without a plan still feeds the animal', () => {
+    SNACK_LEVELS.forEach((d, i) =>
+      expect(
+        share(25, k => P.hasty(d, k + 1).fed),
+        `level ${i + 1}`
+      ).toBe(1)
+    );
+  });
+  it('from the sixth level on, three stars take a plan', () => {
+    const three = SNACK_LEVELS.slice(5).map(d =>
+      share(25, k => {
+        const s = P.hasty(d, k + 1);
+        return s.fed && s.stars === 3;
+      })
+    );
+    three.forEach((q, i) => expect(q, `level ${i + 6}`).toBeLessThan(0.5));
+    expect(three.reduce((a, b) => a + b) / three.length).toBeLessThan(0.15);
   });
 });
 it('Critter Drop: a steady player gets some stars, but seldom all three', { timeout: 120_000 }, () => {

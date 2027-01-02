@@ -23,6 +23,21 @@ describe('Crate Rescue', { timeout: 60_000 }, () => {
   it('from the tenth level on, only about a quarter of the cubes can leave at any time', () => {
     for (const i of range(9, 64)) expect(P.openings(build(levelDef(i))), `level ${i + 1}`).toBeLessThan(0.36);
   });
+  it('from the third level on, the order matters: sending off any clear cube can trap you', () => {
+    for (const i of range(2, 12)) {
+      const p = build(levelDef(i)),
+        stuck = share(60, k => P.crate(p, rng(k), 99, 0).end === 'stuck');
+      expect(stuck, `level ${i + 1}`).toBeGreaterThan(0.12);
+      expect(stuck, `level ${i + 1}`).toBeLessThan(0.6);
+    }
+  });
+  it('a trap on the early levels costs a few undos, not the level', () => {
+    for (const i of range(0, 12)) {
+      const p = build(levelDef(i)),
+        undos = range(0, 12).map(k => P.heeds(p, rng(k)));
+      expect(Math.max(...undos), `level ${i + 1}`).toBeLessThan(25);
+    }
+  });
   it('later crates trap a player who never looks ahead', () => {
     const stuck = range(12, 64).map(i => {
       const p = build(levelDef(i));
@@ -36,6 +51,15 @@ describe('Critter Stacks', { timeout: 120_000 }, () => {
     share(n, k => P.stacks(new S.StackGame(S.stackDef(i), i * 77 + 5 + k * 1013), rng(k + 9), careful).won);
   it('the first levels are gentle', () => {
     for (const i of range(0, 3)) expect(wins(i, false, 20), `level ${i + 1}`).toBeGreaterThan(0.85);
+  });
+  it('from the second level on, dropping stacks without looking loses', () => {
+    for (const i of range(1, 8)) {
+      const start = (k: number) => new S.StackGame(S.stackDef(i), i * 77 + 5 + k * 1013);
+      expect(
+        share(60, k => P.stacksBlind(start(k))),
+        `level ${i + 1}`
+      ).toBeLessThan(0.4);
+    }
   });
   it('careless play loses more often than not on the later levels', () => {
     for (const i of range(14, 20)) expect(wins(i, false, 20), `level ${i + 1}`).toBeLessThan(0.5);

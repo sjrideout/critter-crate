@@ -28,6 +28,27 @@ export function crate(p: Puzzle, R: R, spare: number, misread: number) {
   }
   return { end: 'won' as const, bumps };
 }
+// Crate Rescue: also sends off any cube with a clear way out, but takes moves back when the game says there is no way out, as the player can.
+// Returns how many moves were taken back, or Infinity if that was not enough to finish.
+export function heeds(p: Puzzle, R: R, most = 60) {
+  const past: State[] = [];
+  let s = p.start(),
+    undos = 0;
+  while (s.left.size) {
+    const ms = p.moves(s),
+      bad = !ms.length || p.solve(s, 1200) === 'stuck';
+    if (bad) {
+      if (++undos > most) return Infinity;
+      s = past.pop()!;
+      continue;
+    }
+    past.push(p.copy(s));
+    const id = ms[Math.floor(R() * ms.length)];
+    s.awake.add(id);
+    p.tap(s, id, false);
+  }
+  return undos;
+}
 // How many cubes can leave, on average, while following the known way out. Fewer means more searching.
 export function openings(p: Puzzle) {
   const s: State = p.start();
@@ -43,6 +64,18 @@ export function openings(p: Puzzle) {
 const settle = (g: StackGame) => {
   for (let e = g.next(), n = 0; e && n < 900; e = g.next(), n++) g.apply(e);
 };
+// Critter Stacks: never looks at the animals. Takes the first stack in the tray and drops it on the first free space.
+export function stacksBlind(g: StackGame, turns = 400) {
+  for (let n = 0; n < turns && !g.won && !g.stuck; n++) {
+    g.place(
+      g.tray.findIndex(t => t),
+      g.free()[0]
+    );
+    settle(g);
+    if (!g.won && g.tray.every(t => !t)) g.deal();
+  }
+  return g.won;
+}
 // Critter Stacks: puts each stack where most neighbours match. careful also tries every spot in its head and likes room to spare.
 export function stacks(g: StackGame, R: R, careful: boolean, turns = 400) {
   const top = (s: string[]) => s[s.length - 1];

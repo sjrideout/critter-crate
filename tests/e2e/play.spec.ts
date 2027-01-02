@@ -33,7 +33,7 @@ async function solveCrate(page: Page) {
 
 const MET = { story: true, app: true, met: ['sleepy', 'friend', 'shy', 'dizzy', 'frost'] };
 
-for (const level of [1, 9, 15, 25, 28])
+for (const level of [1, 3, 9, 15, 25, 28])
   test(`Crate Rescue: level ${level} can be won by tapping`, async ({ page, start }) => {
     await start({ ...MET, done: {} });
     await page.evaluate(i => __crate.openLevel(i), level - 1);
@@ -207,6 +207,7 @@ function playFlat([mode, level]: [string, number]) {
 
 for (const [mode, level, title] of [
   ['stacks', 1, 'Level 1 done!'],
+  ['stacks', 2, 'Level 2 done!'],
   ['stacks', 4, 'Level 4 done!'],
   ['stacks', 10, 'Level 10 done!'],
   ['snack', 1, 'Level 1 done!'],

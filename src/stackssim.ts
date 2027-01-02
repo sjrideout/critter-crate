@@ -45,12 +45,13 @@ export const SKIN: Record<Skin, [animal: number, color: string]> = {
 export const SKINS: Skin[] = ['fox', 'penguin', 'otter', 'redpanda', 'chick', 'frog', 'bunny'];
 // kinds: how many animals, need: how many of each to reunite, big: tiles in a full pile, sleepy: chance of a sleepy stack, pre: stacks already there,
 // mix: how jumbled the tray is, from 0 (deals what the board needs) to 1 (deals anything, in more layers). Few spaces, many animals and a high mix make it hard.
+// Level 1 teaches the hop. From level 2 on there are five animals, so dropping stacks without looking fills the board.
 export const STACK_LEVELS: StackDef[] = [
   { shape: 'r2', kinds: 3, need: [1, 1, 1], big: 8 },
-  { shape: 'r2', kinds: 4, need: [1, 1, 1, 1], big: 8, mix: 0.4 },
-  { shape: 'star', kinds: 4, need: [2, 1, 1, 1], big: 8, mix: 0.5 },
-  { shape: 'r2', kinds: 5, need: [2, 2, 1, 1, 1], big: 8, mix: 0.8, sleepy: 0.1 },
-  { shape: 'bow', kinds: 4, need: [2, 2, 1, 1], big: 9, mix: 0.7, sleepy: 0.06 },
+  { shape: 'star', kinds: 5, need: [1, 1, 1, 1, 1], big: 8, mix: 0.5 },
+  { shape: 'r2', kinds: 5, need: [2, 2, 2, 1, 1], big: 9, mix: 0.6 },
+  { shape: 'ring', kinds: 5, need: [2, 2, 2, 2, 1], big: 8, mix: 0.3, sleepy: 0.1, pre: 3 },
+  { shape: 'star', kinds: 5, need: [1, 1, 1, 1, 1], big: 9, mix: 0.3, sleepy: 0.06 },
   { shape: 'gap', kinds: 5, need: [2, 2, 2, 1, 1], big: 9, mix: 0.7, sleepy: 0.05 },
   { shape: 'star', kinds: 4, need: [2, 2, 2, 2], big: 10, mix: 0.8, sleepy: 0.05, pre: 2 },
   { shape: 'r2', kinds: 5, need: [3, 2, 2, 2, 2], big: 10, mix: 0.9, sleepy: 0.05, pre: 3 },

@@ -14,6 +14,8 @@ export const ISLANDS: { name: string; sky: [top: string, bottom: string]; air: A
 ];
 // knot: how much each cube waits for the ones just before it. This is what makes a crate hard: at 0 half the cubes can leave at any time, at 10 about one in six.
 // The seeds are picked: tests/balance measures every level with pretend players.
+// Levels 1 and 2 teach tapping and reading arrows. Dizzy cubes start at level 3: they are the only cubes that make the order matter, because
+// without them sending a cube off never closes another one's way out. Every level after that keeps a few.
 const L = (shape: Shape, size: Vec3, bias: number, kinds: Kinds, seed: number, knot = 0): LevelDef => ({
   shape,
   size,
@@ -26,16 +28,16 @@ const L = (shape: Shape, size: Vec3, bias: number, kinds: Kinds, seed: number, k
 export const LEVELS = [
   L('bun', [3, 3, 3], 0.3, {}, 11),
   L('box', [3, 3, 3], 1, {}, 206, 1.5),
-  L('pillar', [3, 5, 3], 1.5, {}, 334, 3),
-  L('box', [3, 3, 3], 2, { sleepy: 6 }, 413, 4),
-  L('bun', [3, 5, 3], 2, { sleepy: 9 }, 523, 5),
-  L('gem', [5, 5, 5], 2, { sleepy: 8, friend: 3 }, 619, 4),
-  L('box', [5, 3, 3], 2, { friend: 6 }, 726, 5),
-  L('ears', [5, 5, 3], 2, { friend: 6, sleepy: 8 }, 849, 5),
-  L('box', [3, 5, 3], 2, { shy: 9 }, 909, 6),
-  L('gem', [5, 5, 5], 2.5, { shy: 11, sleepy: 6 }, 1058, 6),
-  L('box', [5, 3, 3], 2.5, { shy: 9, friend: 6 }, 1112, 7),
-  L('heart', [5, 5, 3], 2.5, { friend: 7, shy: 9, sleepy: 7 }, 1230, 7),
+  L('pillar', [3, 5, 3], 1.5, { dizzy: 3 }, 3020, 3),
+  L('box', [3, 3, 3], 2, { sleepy: 6, dizzy: 3 }, 4080, 4),
+  L('bun', [3, 5, 3], 2, { sleepy: 9, dizzy: 6 }, 5247, 5),
+  L('gem', [5, 5, 5], 2, { sleepy: 8, friend: 3, dizzy: 4 }, 6045, 4),
+  L('box', [5, 3, 3], 2, { friend: 6, dizzy: 4 }, 7035, 5),
+  L('ears', [5, 5, 3], 2, { friend: 6, sleepy: 8, dizzy: 7 }, 8083, 5),
+  L('box', [3, 5, 3], 2, { shy: 9, dizzy: 4 }, 9075, 6),
+  L('gem', [5, 5, 5], 2.5, { shy: 11, sleepy: 6, dizzy: 7 }, 10023, 6),
+  L('box', [5, 3, 3], 2.5, { shy: 9, friend: 6, dizzy: 4 }, 11075, 7),
+  L('heart', [5, 5, 3], 2.5, { friend: 7, shy: 9, sleepy: 7, dizzy: 7 }, 12008, 7),
   L('bun', [3, 5, 3], 2, { dizzy: 6 }, 1311, 5),
   L('ball', [5, 5, 5], 2.5, { dizzy: 9, sleepy: 9 }, 1420, 6),
   L('pillar', [3, 7, 3], 2.5, { dizzy: 9, friend: 6 }, 1501, 7),
@@ -75,5 +77,5 @@ function endless(i: number, go = BEST[i - 24] || 0) {
 // Moves to waste: fewer once the first cubes are familiar.
 export const spareFor = (i: number) => (i < 2 ? 5 : i < 5 ? 4 : 3);
 // Raise this whenever the levels change. A crate put aside before that no longer matches its level, so it starts over.
-export const EDITION = 3;
+export const EDITION = 4;
 export const levelDef = (i: number) => (i < LEVELS.length ? LEVELS[i] : endless(i));

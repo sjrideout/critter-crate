@@ -1,13 +1,14 @@
-// Snack Snapper. Swipe across a rope to cut it. Tap bellows to blow, tap a gear to wind its rope in or out. Mushrooms bounce.
+// Snack Snapper. You are Nimbus: tap beside the board and he sneezes across it from there.
+// Gusts undo bows, spin pinwheels and blow the snack along. Boards stop them. Mushrooms bounce the snack.
 import { rng } from './rules';
 import { Sound } from './sound';
 import { Sky } from './sky';
 import { Modes, Flat, type G2 } from './play2d';
 import { App } from './app';
-import { SNACK, SnackSim, type SnackDef, type Spot, type Step } from './snacksim';
+import { SNACK, SnackSim, reach, type Side, type SnackDef, type Spot } from './snacksim';
 import { SNACK_LEVELS } from './snacklevels';
 
-type Part = [what: Step[1], which: number];
+type Aim = { way: Side; y: number };
 type Curve = Spot[];
 // A cut piece of rope, falling: each point also remembers where it was a step ago.
 interface Loose {
@@ -16,7 +17,7 @@ interface Loose {
   t: number;
   len?: number;
 }
-const Snapper = {
+export const Snapper = {
   id: 'snack' as const,
   name: 'Snack Snapper',
   theme: 'petals',
@@ -24,67 +25,69 @@ const Snapper = {
   def: null! as SnackDef,
   sim: null! as SnackSim,
   eater: 0,
-  tries: 0,
+  told: false, // it has offered help
+  lost: false, // following Show me, but did something else
   demo: false, // Show me is on
   over: false,
   acc: 0,
   at: 0, // the next step of the plan, and the time since the one before
   since: 0,
-  seen: 0,
   eaten: 0,
-  newPart: [] as string[],
   path: [] as Curve, // the way the snack goes when the plan is followed
   bubble: null! as [x: number, y: number, way: number],
-  trail: [] as [x: number, y: number, t: number][],
   loose: [] as Loose[],
-  puffs: [] as number[],
   spin: [] as number[],
   boing: [] as number[],
-  cutting: false,
-  last: [0, 0] as Spot,
-  start: [0, 0] as Spot,
+  winds: [] as { way: Side; y: number; x: number; end: number; t: number }[], // gusts as drawn
+  nim: { way: 1 as Side, y: 300, x: -60, out: 0, ah: 0, choo: 0 }, // Nimbus: where he is, how far he has breathed in, and the sneeze
+  aim: null as Aim | null, // where he will sneeze when the finger lifts
+  ghost: null as Aim | null, // the same under a mouse that is not pressed
+  brolly: 0, // how far the umbrella is open
   k: 1, // the size of the stage and where it sits
   ox: 0,
   oy: 0,
   open(level: number) {
     this.def = SNACK_LEVELS[level % SNACK_LEVELS.length];
     this.eater = App.found(level);
-    this.tries = 0;
     this.demo = false;
+    this.told = false;
     this.makePath();
     this.reset();
     const d = this.def;
-    App.teach('snack', 'Swipe across the rope to cut it.', level === 0);
     const parts = (
       [
-        ['gear2', d.ropes.some(r => r.gear), 'Tap the gear to wind its rope in or out.'],
-        ['puff2', d.puff.length, 'Tap the bellows to puff the snack along.'],
-        ['mush', d.mush.length, 'Mushrooms bounce the snack. No tap needed.']
+        ['sneeze', true, 'Psst, it’s Nimbus! Tap the left or right side, and I’ll sneeze across from there.'],
+        ['board', d.boards.length, 'Boards stop a sneeze. The snack can rest on them.'],
+        ['bounce', d.mush.length, 'Mushrooms bounce the snack.'],
+        ['wheel', d.wheels.length, 'Sneeze on a pinwheel and it blows the snack up.']
       ] as [string, unknown, string][]
-    ).filter(p => p[1] && !App.S.taught.includes(p[0]));
-    this.newPart = parts.map(p => p[0]);
+    ).filter(q => q[1] && !App.S.taught.includes(q[0]));
     if (parts.length) App.teach(parts[0][0], parts[0][2], true);
+    else if (level < 1) App.say('Tap the left or right side to sneeze from there.', 6500);
+    else if (level === 2) App.say('One sneeze undoes every bow in its row.', 6500);
   },
   reset() {
     this.sim = new SnackSim(this.def);
     this.acc = 0;
     this.over = false;
-    this.trail = [];
     this.loose = [];
-    this.puffs = this.def.puff.map(() => 0);
-    this.spin = this.def.ropes.map(() => 0);
+    this.winds = [];
+    this.aim = this.ghost = null;
+    this.brolly = 0;
+    this.lost = false;
+    this.spin = this.def.wheels.map(() => 0);
     this.boing = this.def.mush.map(() => 0);
-    this.seen = 0;
     this.eaten = 0;
     this.at = 0;
     this.since = 0;
     this.hud();
   },
   hud() {
-    const n = this.sim.got.filter(Boolean).length;
+    const n = this.sim.sneezes,
+      par = this.def.par;
     App.hud({
       level: this.level,
-      info: '★ ' + n + '/3',
+      info: 'Sneezes ' + n + '/' + par,
       bar: null,
       goals: [],
       buttons: [
@@ -100,7 +103,8 @@ const Snapper = {
           'Show me',
           () => {
             this.demo = !this.demo;
-            App.say(this.demo ? 'Follow the red badge. It fills up as the moment comes.' : '', 4500);
+            if (this.demo) this.reset();
+            App.say(this.demo ? 'Tap the red badge. It fills up as the moment comes.' : '', 4500);
           },
           false
         ]
@@ -116,16 +120,13 @@ const Snapper = {
     this.oy = top + (h - SNACK.H * this.k) / 2;
   },
   makePath() {
-    const s = new SnackSim({ ...this.def, stars: [] }),
-      q = this.def.plan.slice().sort((a, b) => a[0] - b[0]);
+    const s = new SnackSim(this.def),
+      q = this.def.plan;
     let i = 0,
       n = 0;
     this.path = [];
-    while (!s.end && s.t < 9) {
-      while (i < q.length && q[i][0] <= s.t) {
-        s.act(q[i][1], q[i][2]);
-        i++;
-      }
+    while (!s.fed && s.t < 16) {
+      if (i < q.length && q[i][0] <= s.t) s.sneeze(q[i][1], q[i++][2]);
       s.step();
       if (n++ % 7 === 0 && s.t > q[0][0]) this.path.push([s.x, s.y]);
     }
@@ -137,14 +138,10 @@ const Snapper = {
         [-1, 80, 520]
       ]
         .map(([w, dx, y]): [number, number, number] => [Math.max(50, Math.min(310, c[0] + w * dx)), y, w])
-        .filter(q => Math.abs(q[0] - c[0]) > 62);
+        .filter(q => Math.abs(q[0] - c[0]) > 62),
+      things = [...this.path, ...this.def.mush, ...this.def.wheels, ...this.def.boards.map(([x, y, w, h]): Spot => [x + w / 2, y + h / 2])];
     this.bubble = spots
-      .map((q): [number, [number, number, number]] => [
-        Math.min(
-          ...(this.path as number[][]).concat(this.def.stars, this.def.mush, this.def.puff).map(p => Math.hypot(p[0] - q[0], p[1] - q[1]))
-        ),
-        q
-      ])
+      .map((q): [number, [number, number, number]] => [Math.min(...things.map(p => Math.hypot(p[0] - q[0], p[1] - q[1]))), q])
       .sort((a, b) => b[0] - a[0])[0][1];
   },
   world(x: number, y: number): Spot {
@@ -160,133 +157,321 @@ const Snapper = {
     }
     return out;
   },
+  // The nearer side and the finger's height. Near the middle he stays on the side he is on.
+  at2(x: number, y: number): Aim {
+    const [a, b] = this.world(x, y),
+      now = this.aim?.way ?? this.nim.way;
+    return { way: a < 160 ? 1 : a > 200 ? -1 : now, y: Math.max(40, Math.min(545, b)) };
+  },
   down(x: number, y: number) {
     if (this.over) return;
-    const p = this.world(x, y);
-    this.last = p;
-    this.start = [x, y];
-    this.trail = [[...p, Flat.t]];
-    this.cutting = true;
+    this.ghost = null;
+    this.aim = this.at2(x, y);
   },
   move(x: number, y: number) {
-    if (!this.cutting || this.over) return;
-    const p = this.world(x, y),
-      a = this.last;
-    this.trail.push([...p, Flat.t]);
-    if (Math.hypot(x - this.start[0], y - this.start[1]) < 9) return;
-    this.last = p;
-    this.sim.ropes.forEach((r, i) => {
-      if (!r.on) return;
-      const pts = this.ropePts(r, this.sim.x, this.sim.y);
-      for (let j = 1; j < pts.length - 1; j++)
-        if (cross(a, p, pts[j - 1], pts[j])) {
-          this.cut(i, pts, j);
-          break;
-        }
-    });
+    if (this.aim && !this.over) this.aim = this.at2(x, y);
+  },
+  hover(x: number, y: number) {
+    this.ghost = this.over ? null : this.at2(x, y);
   },
   up(x: number, y: number) {
-    this.cutting = false;
-    if (this.over || Math.hypot(x - this.start[0], y - this.start[1]) > 14) return;
-    const p = this.world(x, y),
-      d = this.def;
-    let best = null as Part | null,
-      bd = 54;
-    d.puff.forEach(([a, b, w], i) => {
-      const q = Math.hypot(p[0] - a - w * 22, p[1] - b);
-      if (q < bd) {
-        bd = q;
-        best = ['puff', i];
-      }
-    });
-    d.ropes.forEach((r, i) => {
-      if (!r.gear || !this.sim.ropes[i].on) return;
-      const q = Math.hypot(p[0] - r.a[0], p[1] - r.a[1]);
-      if (q < bd) {
-        bd = q;
-        best = ['gear', i];
-      }
-    });
-    if (!best) return;
-    this.sim.act(...best);
-    this.did(...best);
-    App.buzz(12);
-    if (best[0] === 'puff') {
-      this.puffs[best[1]] = 1;
-      Sound.puff();
-    } else {
-      Sound.tick();
-      this.spin[best[1]] = 1;
+    if (!this.aim || this.over) return;
+    const { way, y: row } = this.at2(x, y),
+      s = this.sim;
+    this.aim = null;
+    s.sneeze(way, row);
+    this.did(way, row);
+    Object.assign(this.nim, { way, y: row, x: way > 0 ? 34 : 326, out: 1, ah: 0, choo: 1 });
+    this.winds.push({ way, y: row, x: way > 0 ? 50 : 310, end: reach(this.def, way, row), t: 0 });
+    Sound.achoo();
+    App.buzz(14);
+    this.hud();
+    if (s.sneezes === this.def.par + 4 && !this.told) {
+      this.told = true;
+      App.say('Want fewer sneezes? Tap Restart, or Show me for a way.', 5000);
     }
   },
   cancel() {
-    this.cutting = false;
+    this.aim = null;
   },
-  cut(i: number, pts: Curve, j: number) {
-    this.sim.act('cut', i);
-    this.did('cut', i);
+  // A bow came undone: its string falls.
+  undo(i: number) {
+    const r = this.sim.ropes[i],
+      pts = this.ropePts(r, this.sim.x, this.sim.y);
     Sound.cut();
-    App.buzz(14);
-    const at = pts[j];
-    Flat.burst(this.ox + at[0] * this.k, this.oy + at[1] * this.k, 'star', 6, 130);
-    for (const part of [pts.slice(0, j), pts.slice(j).reverse()])
-      if (part.length > 1)
-        this.loose.push({
-          p: part.map(q => ({ x: q[0], y: q[1], ox: q[0], oy: q[1] })),
-          pin: part[0][1] === pts[0][1] && part[0][0] === pts[0][0],
-          t: 0
-        });
+    Flat.burst(this.ox + r.x * this.k, this.oy + r.y * this.k, 'star', 6, 130);
+    this.loose.push({ p: pts.reverse().map(q => ({ x: q[0], y: q[1], ox: q[0], oy: q[1] })), pin: false, t: 0 });
   },
   // Keeps the place in the plan, so Show me can point at the next step and when to do it.
-  did(k: Step[1], i: number) {
+  did(way: Side, y: number) {
     const p = this.def.plan[this.at];
-    if (p && p[1] === k && p[2] === i) {
-      this.at++;
-      this.since = 0;
+    if (p && p[1] === way && Math.abs(p[2] - y) < 26) this.at++;
+    else if (this.demo) {
+      this.lost = true;
+      App.say('That was a different sneeze. Tap Restart to follow along.', 5000);
     }
-    this.newPart = this.newPart.filter(q => q !== k + '2');
+    this.since = 0;
   },
   rope(g: G2, pts: Curve, a = 1) {
-    // three strands twisted together
+    // a thin string with little paper flags
     g.globalAlpha = a;
     g.lineCap = g.lineJoin = 'round';
     g.beginPath();
     pts.forEach(([x, y]) => g.lineTo(x, y));
-    g.lineWidth = 11;
+    g.lineWidth = 6;
     g.strokeStyle = '#7d4d3d';
     g.stroke();
-    g.lineWidth = 7.4;
-    g.strokeStyle = '#f59bbf';
+    g.lineWidth = 2.8;
+    g.strokeStyle = '#fff3dc';
     g.stroke();
-    g.lineCap = 'butt';
-    let left = 3,
+    let left = 30,
       n = 0;
-    g.lineWidth = 5.2;
     for (let i = 1; i < pts.length; i++) {
       const [ax, ay] = pts[i - 1],
         [bx, by] = pts[i],
-        d = Math.hypot(bx - ax, by - ay) || 1,
-        tx = (bx - ax) / d,
-        ty = (by - ay) / d;
+        d = Math.hypot(bx - ax, by - ay) || 1;
       while (left < d) {
-        const x = ax + tx * left,
-          y = ay + ty * left;
-        g.strokeStyle = ['#f59bbf', '#ffdf85', '#86cdf0'][n++ % 3];
+        const x = ax + ((bx - ax) * left) / d,
+          y = ay + ((by - ay) * left) / d;
         g.beginPath();
-        g.moveTo(x - ty * -3.7 - tx * 3.4, y - tx * 3.7 - ty * 3.4);
-        g.lineTo(x + ty * -3.7 + tx * 3.4, y + tx * 3.7 + ty * 3.4);
+        g.moveTo(x, y - 7);
+        g.lineTo(x + 17 + Math.sin(Flat.t * 3 + n) * 1.5, y + 1);
+        g.lineTo(x, y + 8);
+        g.closePath();
+        g.fillStyle = ['#f79ab9', '#ffd76b', '#8fd6a8', '#b9a4ec'][n++ % 4];
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = '#7d4d3d';
         g.stroke();
-        left += 5.6;
+        left += 30;
       }
       left -= d;
     }
-    g.lineCap = 'round';
-    g.beginPath();
-    pts.forEach(([x, y]) => g.lineTo(x - 1.6, y));
-    g.lineWidth = 1.5;
-    g.strokeStyle = '#ffffff80';
-    g.stroke();
     g.globalAlpha = 1;
+  },
+  // A ribbon bow on a wooden peg. lit: the sneeze being aimed would undo it.
+  bow(g: G2, x: number, y: number, tied: boolean, lit: boolean) {
+    g.lineWidth = 3;
+    g.strokeStyle = '#8a5a48';
+    g.fillStyle = '#dcae7e';
+    g.beginPath();
+    g.arc(x, y, 11, 0, 7);
+    g.fill();
+    g.stroke();
+    if (!tied) return;
+    g.save();
+    g.translate(x, y);
+    const z = lit ? 1.15 + Math.sin(Flat.t * 9) * 0.07 : 1;
+    g.scale(z, z);
+    g.rotate(Math.sin(Flat.t * 2 + x) * 0.06);
+    if (lit) {
+      g.fillStyle = '#fff6b5aa';
+      g.beginPath();
+      g.arc(0, 2, 34, 0, 7);
+      g.fill();
+    }
+    g.strokeStyle = '#a13c58';
+    g.lineWidth = 2.6;
+    g.fillStyle = '#f4708f';
+    for (const w of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(0, 2);
+      g.lineTo(w * 15, 24);
+      g.lineTo(w * 8, 23);
+      g.lineTo(w * 4, 28);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.bezierCurveTo(w * 10, -20, w * 29, -16, w * 27, 0);
+      g.bezierCurveTo(w * 28, 14, w * 10, 15, 0, 0);
+      g.fillStyle = '#ff8fa9';
+      g.fill();
+      g.stroke();
+    }
+    g.beginPath();
+    g.ellipse(0, 0, 7.5, 8.5, 0, 0, 7);
+    g.fillStyle = '#ffd1dc';
+    g.fill();
+    g.stroke();
+    g.restore();
+  },
+  // The paper umbrella over the snack. o: 0 shut, 1 open.
+  umbrella(g: G2, o: number) {
+    const w = 47 * o,
+      top = -88,
+      rim = -62 + (1 - o) * 14;
+    g.lineWidth = 3.5;
+    g.strokeStyle = '#8a5a48';
+    g.beginPath();
+    g.moveTo(0, -36);
+    g.lineTo(0, top - 5);
+    g.stroke();
+    ['#f79ab9', '#fff3dc', '#8fcff0', '#fff3dc', '#f79ab9'].forEach((c, i) => {
+      const a = -w + (i * w * 2) / 5,
+        b = -w + ((i + 1) * w * 2) / 5;
+      g.beginPath();
+      g.moveTo(0, top);
+      g.quadraticCurveTo(a * 0.86, top + 3, a, rim);
+      g.quadraticCurveTo((a + b) / 2, rim - 7, b, rim);
+      g.quadraticCurveTo(b * 0.86, top + 3, 0, top);
+      g.fillStyle = c;
+      g.fill();
+      g.lineWidth = 2.2;
+      g.strokeStyle = '#7d4d3d';
+      g.stroke();
+    });
+  },
+  // The snack under its umbrella, for the picture on the game's card.
+  snack(g: G2, x: number, y: number, s: number) {
+    g.save();
+    g.translate(x, y);
+    g.scale(s, s);
+    g.rotate(0.14);
+    this.umbrella(g, 1);
+    g.drawImage(this.bun(), -37, -49, 74, 84.6);
+    g.restore();
+  },
+  wheel(g: G2, x: number, y: number, r: number, on: boolean, lit: boolean) {
+    g.lineWidth = 5;
+    g.strokeStyle = '#8a5a48';
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x, SNACK.FLOOR + 4);
+    g.stroke();
+    if (lit) {
+      g.fillStyle = '#fff6b5aa';
+      g.beginPath();
+      g.arc(x, y, 34, 0, 7);
+      g.fill();
+    }
+    g.save();
+    g.translate(x, y);
+    g.rotate(r);
+    g.lineWidth = 2.4;
+    g.strokeStyle = '#7d4d3d';
+    for (let j = 0; j < 4; j++) {
+      g.rotate(Math.PI / 2);
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(0, -25);
+      g.quadraticCurveTo(19, -21, 17, -6);
+      g.closePath();
+      g.fillStyle = ['#ffd76b', '#f79ab9', '#8fd6a8', '#8fcff0'][j];
+      g.fill();
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(0, 0, 5, 0, 7);
+    g.fillStyle = '#fff3dc';
+    g.fill();
+    g.stroke();
+    g.restore();
+    // the wind it makes, going up
+    if (on)
+      for (let j = 0; j < 6; j++) {
+        const u = (Flat.t * 1.1 + j / 6) % 1,
+          a = x + Math.sin(j * 2.4) * 26;
+        g.globalAlpha = Math.sin(u * Math.PI) * 0.85;
+        g.lineWidth = 4;
+        g.strokeStyle = '#ffffff';
+        g.beginPath();
+        g.moveTo(a, y - 30 - u * (SNACK.LIFT - 40));
+        g.quadraticCurveTo(a + 7, y - 42 - u * (SNACK.LIFT - 40), a, y - 56 - u * (SNACK.LIFT - 40));
+        g.stroke();
+        g.globalAlpha = 1;
+      }
+  },
+  // Nimbus peeks in from the edge. He breathes in while you aim, and lurches when he sneezes.
+  nimbus(g: G2, dt: number) {
+    const n = this.nim,
+      a = this.aim || this.ghost,
+      show = a || n.choo > 0;
+    n.choo = Math.max(0, n.choo - dt * 1.6);
+    if (a && a.way !== n.way && n.out > 0.25)
+      n.out = Math.max(0, n.out - dt * 9); // slips out before he comes in on the other side
+    else {
+      if (a) {
+        if (n.out <= 0.25) n.y = a.y;
+        n.way = a.way;
+        n.y += (a.y - n.y) * Math.min(1, dt * 18);
+      }
+      n.out += ((show ? 1 : 0.62) - n.out) * Math.min(1, dt * 12);
+    }
+    n.ah += ((this.aim ? 1 : 0) - n.ah) * Math.min(1, dt * 7);
+    const z = 1 + n.ah * 0.2 - Math.sin(n.choo * Math.PI) * 0.12,
+      x = n.way > 0 ? -44 + n.out * 78 : 404 - n.out * 78,
+      bob = App.calm ? 0 : Math.sin(Flat.t * 2) * 3;
+    n.x = x;
+    g.save();
+    g.translate(x + n.way * Math.sin(n.choo * n.choo * Math.PI) * 12, n.y + bob);
+    g.rotate(n.way * (Math.sin(n.choo * Math.PI) * 0.3 - n.ah * 0.16));
+    g.scale(z, z);
+    g.drawImage(App.body(24), -54, -54, 108, 108);
+    g.restore();
+  },
+  // Where the sneeze being aimed will go.
+  ray(g: G2, a: Aim, soft: boolean) {
+    const end = reach(this.def, a.way, a.y),
+      from = a.way > 0 ? 82 : 278;
+    if ((end - from) * a.way < 4) return;
+    g.save();
+    g.globalAlpha = soft ? 0.45 : 1;
+    g.fillStyle = '#ffffff3d';
+    g.beginPath();
+    g.roundRect(Math.min(from, end), a.y - SNACK.BOW, Math.abs(end - from), SNACK.BOW * 2, 14);
+    g.fill();
+    g.setLineDash([3, 13]);
+    g.lineDashOffset = -Flat.t * 50;
+    g.lineWidth = 6;
+    g.lineCap = 'round';
+    g.strokeStyle = '#ffffff';
+    g.beginPath();
+    g.moveTo(from, a.y);
+    g.lineTo(end, a.y);
+    g.stroke();
+    g.restore();
+  },
+  // Gusts on their way across: three curls of wind and a few puffs.
+  gusts(g: G2, dt: number) {
+    for (const w of this.winds) {
+      w.t += dt;
+      const go = SNACK.GUST * SNACK.PACE * w.t,
+        len = Math.abs(w.end - w.x),
+        head = Math.min(len, go),
+        tail = Math.max(0, go - 120),
+        fade = Math.max(0, 1 - Math.max(0, go - len) / 130);
+      if (fade <= 0 || tail >= len) continue;
+      g.save();
+      g.translate(w.x, w.y);
+      g.scale(w.way, 1);
+      g.globalAlpha = fade;
+      g.lineCap = 'round';
+      g.strokeStyle = '#ffffff';
+      for (const [dy, a, wide] of [
+        [-15, 0.8, 5],
+        [0, 1, 7],
+        [15, 0.7, 5]
+      ]) {
+        g.lineWidth = wide;
+        g.beginPath();
+        for (let x = tail + (1 - a) * 40; x <= head * (0.9 + a * 0.1); x += 6) g.lineTo(x, dy + Math.sin(x * 0.045 + dy) * 4);
+        g.stroke();
+      }
+      g.fillStyle = '#ffffff';
+      for (const [dx, dy, r] of [
+        [0, 0, 15],
+        [-14, -12, 11],
+        [-13, 12, 11]
+      ]) {
+        g.beginPath();
+        g.arc(Math.max(0, head + dx), dy, r, 0, 7);
+        g.fill();
+      }
+      g.restore();
+    }
+    this.winds = this.winds.filter(w => w.t < 1.6);
   },
   bun() {
     return Flat.sprite(
@@ -453,7 +638,7 @@ const Snapper = {
       g.roundRect(5, 3, 350, 614, 26);
       g.save();
       g.clip();
-      g.fillStyle = fade(['#f0b3a2', '#f3cfae', '#d3dfba', '#9dd3c1']);
+      g.fillStyle = fade(['#86bfe3', '#a6d3e6', '#b5dcc0', '#8fd0a4']);
       g.fillRect(0, 0, 360, 620);
       const T = 18,
         X = 25,
@@ -463,26 +648,26 @@ const Snapper = {
       g.lineTo(X, B);
       g.lineTo(360 - X, B);
       g.lineTo(360, 620);
-      g.fillStyle = fade(['#a9dbca', '#c5eada'], B);
+      g.fillStyle = fade(['#93d49a', '#b4e3a8'], B);
       g.fill();
       let q = g.createLinearGradient(0, 0, X, 0);
-      q.addColorStop(0, '#7a3f2e00');
-      q.addColorStop(1, '#7a3f2e24');
+      q.addColorStop(0, '#2f5a7a00');
+      q.addColorStop(1, '#2f5a7a24');
       g.fillStyle = q;
       g.fillRect(0, 0, X, B);
       q = g.createLinearGradient(360, 0, 360 - X, 0);
-      q.addColorStop(0, '#7a3f2e00');
-      q.addColorStop(1, '#7a3f2e24');
+      q.addColorStop(0, '#2f5a7a00');
+      q.addColorStop(1, '#2f5a7a24');
       g.fillStyle = q;
       g.fillRect(360 - X, 0, X, B);
       g.beginPath();
       g.roundRect(X, T, 360 - 2 * X, B - T, [16, 16, 5, 5]);
-      g.fillStyle = fade(['#fbd0c2', '#fde3c9', '#fdf1d3', '#dff0d6', '#c0e8d9'], T, B);
+      g.fillStyle = fade(['#a6daf5', '#c3e7f7', '#dff2f2', '#f3f6dc', '#d3efcb'], T, B);
       g.fill();
       g.clip();
       q = g.createLinearGradient(0, T, 0, T + 46);
-      q.addColorStop(0, '#8a3f2a2e');
-      q.addColorStop(1, '#8a3f2a00');
+      q.addColorStop(0, '#2f5a7a2e');
+      q.addColorStop(1, '#2f5a7a00');
       g.fillStyle = q;
       g.fillRect(0, T, 360, 46);
       q = g.createLinearGradient(0, B - 40, 0, B);
@@ -562,7 +747,7 @@ const Snapper = {
       g.stroke();
     });
   },
-  // A pointing glove: k is 'tap' or 'swipe'. The fingertip is at (0, 0).
+  // A pointing glove. The fingertip is at (0, 0).
   hand(g: G2, x: number, y: number, s = 1, tilt = -0.35) {
     g.save();
     g.translate(x, y);
@@ -589,86 +774,38 @@ const Snapper = {
     g.fill();
     g.restore();
   },
-  spot(k: Step[1], i: number): Spot {
-    const d = this.def,
-      s = this.sim;
-    return k === 'puff'
-      ? [d.puff[i][0] + d.puff[i][2] * 20, d.puff[i][1]]
-      : k === 'gear'
-        ? d.ropes[i].a
-        : [s.ropes[i].x * 0.6 + s.x * 0.4, s.ropes[i].y * 0.6 + s.y * 0.4];
-  },
-  // Shows what to do at each step: a badge with its order, and for the next one a moving hand and a ring that fills until it is time.
+  // Shows the sneezes of the plan: a badge for each, and for the next one a tapping hand and a ring that fills until it is time.
   hints(g: G2) {
     const plan = this.def.plan;
-    for (let n = plan.length - 1; n >= this.at; n--) {
-      const [t, k, i] = plan[n];
-      if (k !== 'puff' && !this.sim.ropes[i].on) continue;
-      const [x, y] = this.spot(k, i),
+    for (let n = Math.min(plan.length, this.at + 2) - 1; n >= this.at; n--) {
+      const [t, way, y] = plan[n],
+        x = way > 0 ? 62 : 298,
         now = n === this.at,
-        side = x > 250 ? -1 : 1,
-        bx = x + (k === 'cut' ? 0 : side * 26),
-        by = y - (k === 'cut' ? 0 : 34) + (k === 'puff' ? plan.slice(0, n).filter(q => q[1] === 'puff' && q[2] === i).length * 28 : 0),
         wait = n ? t - plan[n - 1][0] : 0,
         full = !wait ? 1 : Math.min(1, this.since / wait),
         go = now && full >= 0.93;
-      if (now) {
-        const u = (Flat.t * 1.3) % 1;
-        if (k === 'cut') {
-          const r = this.sim.ropes[i],
-            a = Math.atan2(this.sim.y - r.y, this.sim.x - r.x) + Math.PI / 2,
-            e = (Math.min(1, u * 1.5) - 0.5) * 84,
-            cx = Math.cos(a),
-            cy = Math.sin(a),
-            f = cx < 0 ? -1 : 1;
-          g.lineCap = 'round';
-          g.lineWidth = 5;
-          g.setLineDash([2, 10]);
-          g.strokeStyle = '#fff';
-          g.beginPath();
-          g.moveTo(x - cx * 44, y - cy * 44);
-          g.lineTo(x + cx * 44, y + cy * 44);
-          g.stroke();
-          g.setLineDash([]);
-          if (go) this.hand(g, x + cx * e * f, y + cy * e * f + 4, 0.95);
-        } else if (go) this.hand(g, x + 2, y + 3 + Math.abs(Math.sin(Flat.t * 5)) * 8, 1);
-      }
-      g.globalAlpha = now ? 1 : 0.55;
+      if (now) this.ray(g, { way, y }, !go);
+      g.globalAlpha = now ? 1 : 0.5;
       g.beginPath();
-      g.arc(bx, by, go ? 17 + Math.sin(Flat.t * 8) * 1.5 : 15, 0, 7);
+      g.arc(x, y, go ? 19 + Math.sin(Flat.t * 8) * 1.5 : 17, 0, 7);
       g.fillStyle = now ? '#e9644b' : '#a5705a';
       g.fill();
-      g.lineWidth = 3.5;
+      g.lineWidth = 4;
       g.strokeStyle = '#ffffff';
       if (now && wait) {
         g.globalAlpha = 0.35;
         g.stroke();
         g.globalAlpha = 1;
         g.beginPath();
-        g.arc(bx, by, 17, -Math.PI / 2, -Math.PI / 2 + full * 6.283);
+        g.arc(x, y, 19, -Math.PI / 2, -Math.PI / 2 + full * 6.283);
       }
       g.stroke();
       g.fillStyle = '#fff';
-      g.font = '700 17px Fredoka, sans-serif';
+      g.font = '700 18px Fredoka, sans-serif';
       g.textAlign = 'center';
-      g.fillText(String(n + 1), bx, by + 6);
-      if (now) {
-        const word = k === 'cut' ? 'Swipe' : 'Tap',
-          w = k === 'cut' ? 62 : 46,
-          lx = Math.max(38, Math.min(322 - w, bx + (bx > 230 ? -20 - w : 20))),
-          ly = by;
-        g.beginPath();
-        g.roundRect(lx, ly - 14, w, 28, 14);
-        g.fillStyle = go ? '#fff3c4' : '#fffaf0';
-        g.fill();
-        g.lineWidth = 2.5;
-        g.strokeStyle = '#e9644b';
-        g.stroke();
-        g.fillStyle = '#6a4331';
-        g.font = '700 16px Fredoka, sans-serif';
-        g.fillText(word, lx + w / 2, ly + 5.5);
-      }
+      g.fillText(String(n + 1), x, y + 6);
       g.globalAlpha = 1;
+      if (go) this.hand(g, x + 6, y + 10 + Math.abs(Math.sin(Flat.t * 5)) * 8, 1);
     }
   },
   frame(g: G2, dt: number) {
@@ -677,7 +814,7 @@ const Snapper = {
     if (!this.over) {
       this.acc += Math.min(dt, 0.05) * SNACK.PACE;
       if (this.at) this.since += dt * SNACK.PACE;
-      while (this.acc > SNACK.STEP && !s.end) {
+      while (this.acc > SNACK.STEP && !s.fed) {
         this.acc -= SNACK.STEP;
         s.step();
         if (s.boing >= 0) {
@@ -686,16 +823,9 @@ const Snapper = {
           Sound.boing();
           App.buzz(15);
         }
+        for (const i of s.undone.splice(0)) this.undo(i);
       }
-      const n = s.got.filter(Boolean).length;
-      if (n > this.seen) {
-        this.seen = n;
-        Sound.chime(n);
-        App.buzz(15);
-        Flat.burst(this.ox + s.x * this.k, this.oy + s.y * this.k, 'star', 9);
-        this.hud();
-      }
-      if (s.end) this.finish();
+      if (s.fed) this.finish();
     }
     g.save();
     g.translate(this.ox, this.oy);
@@ -717,7 +847,7 @@ const Snapper = {
     }
     g.globalAlpha = 1;
     g.restore();
-    if (this.demo && this.path) {
+    if (this.demo && !this.lost) {
       g.setLineDash([9, 9]);
       g.lineWidth = 4;
       g.strokeStyle = '#b98a6acc';
@@ -726,65 +856,15 @@ const Snapper = {
       g.stroke();
       g.setLineDash([]);
     }
-    d.puff.forEach(([x, y, w], i) => {
-      this.puffs[i] = Math.max(0, this.puffs[i] - dt * 1.7);
-      const p = this.puffs[i],
-        z = 1 - Math.sin(p * Math.PI) * 0.45;
-      g.save();
-      g.translate(x, y);
-      g.scale(w, 1);
-      this.plank(g, -22, -42, 21, 84);
-      g.lineWidth = 2.6;
-      g.strokeStyle = '#7d4d3d';
-      g.beginPath();
-      g.roundRect(-3, -29, 8, 58, 4);
-      g.fillStyle = '#8fb0cc';
-      g.fill();
-      g.stroke();
-      for (let j = 0; j < 4; j++) {
-        g.beginPath();
-        g.ellipse(10 + j * 9.5 * z, 0, 8.5, 28 - j * 1.4, 0, 0, 7);
-        const q = g.createLinearGradient(0, -28, 0, 28);
-        q.addColorStop(0, '#ffd9c3');
-        q.addColorStop(0.45, '#f7ae90');
-        q.addColorStop(1, '#d9805f');
-        g.fillStyle = q;
-        g.fill();
-        g.stroke();
-      }
-      g.beginPath();
-      g.roundRect(40 * z + 5, -10, 18, 20, 5);
-      {
-        const q = g.createLinearGradient(0, -10, 0, 10);
-        q.addColorStop(0, '#bcd3e6');
-        q.addColorStop(1, '#6f95b8');
-        g.fillStyle = q;
-      }
-      g.fill();
-      g.stroke();
-      g.beginPath();
-      g.ellipse(40 * z + 22, 0, 3, 7, 0, 0, 7);
-      g.fillStyle = '#4f6f8f';
-      g.fill();
-      if (p > 0) {
-        g.globalAlpha = Math.min(0.95, p * 1.8);
-        g.fillStyle = '#ffffff';
-        const a = 66 + (1 - p) * 130;
-        for (const [u, v, r] of [
-          [0, 0, 17],
-          [20, -8, 15],
-          [22, 9, 14],
-          [-20, 2, 9],
-          [40, 2, 12]
-        ]) {
-          g.beginPath();
-          g.arc(a + u, v, r * (1.2 - p * 0.4), 0, 7);
-          g.fill();
-        }
-        g.globalAlpha = 1;
-      }
-      g.restore();
+    const aim = this.aim || this.ghost,
+      end = aim ? reach(d, aim.way, aim.y) : 0,
+      caught = (x: number, y: number) => !!aim && Math.abs(y - aim.y) < SNACK.BOW && (end - x) * aim.way > 0;
+    d.wheels.forEach(([x, y], i) => {
+      const on = s.wheels[i] > 0;
+      this.spin[i] += dt * (on ? 16 : 0.5);
+      this.wheel(g, x, y, this.spin[i], on, caught(x, y));
     });
+    for (const [x, y, w, h] of d.boards) this.plank(g, x, y, w, h);
     d.mush.forEach(([x, y], i) => {
       this.boing[i] = Math.max(0, this.boing[i] - dt * 2.4);
       const b = this.boing[i],
@@ -825,21 +905,12 @@ const Snapper = {
     });
     const cr = d.crit,
       im = App.body(this.eater, true),
-      hungry = s.end ? 0 : Math.max(0, 1 - Math.hypot(s.x - cr[0], s.y - cr[1]) / 260),
+      hungry = s.fed ? 0 : Math.max(0, 1 - Math.hypot(s.x - cr[0], s.y - cr[1]) / 260),
       eat = this.eaten,
       hopY = Math.abs(Math.sin(Flat.t * (3 + hungry * 6))) * (2 + hungry * 7) + (eat ? Math.abs(Math.sin(eat * 12)) * 12 : 0);
     g.drawImage(this.cushion(), Math.max(92, Math.min(268, cr[0])) - 80, 556, 160, 58);
     g.drawImage(im, cr[0] - 74, 452 - hopY, 148, 148);
-    d.stars.forEach(([x, y], i) => {
-      if (s.got[i]) return;
-      const w = 1 + Math.sin(Flat.t * 3 + i * 2) * 0.06;
-      g.fillStyle = '#fff3a866';
-      g.beginPath();
-      g.arc(x, y, 25 * w, 0, 7);
-      g.fill();
-      Flat.star(g, x, y, 14 * w);
-    });
-    if (!s.end) {
+    if (!s.fed) {
       const [bx, by, w] = this.bubble,
         z = 1 + Math.sin(Flat.t * 2.4) * 0.03;
       g.save();
@@ -867,63 +938,6 @@ const Snapper = {
       g.drawImage(this.bun(), -13, -17, 26, 30);
       g.restore();
     }
-    const ring = (x: number, y: number, r: number, fresh: boolean) => {
-      const u = (Flat.t * 0.8) % 1;
-      g.lineWidth = 3;
-      g.globalAlpha = (1 - u) * (fresh ? 0.95 : 0.55);
-      g.strokeStyle = '#fffbe0';
-      g.beginPath();
-      g.arc(x, y, r + u * (fresh ? 18 : 10), 0, 7);
-      g.stroke();
-      g.globalAlpha = 1;
-    }; // parts that answer to a tap send out soft rings
-    if (!s.end) {
-      d.puff.forEach((q, i) => ring(q[0] + q[2] * 20, q[1], 32, this.newPart.includes('puff2')));
-      d.ropes.forEach((r, i) => {
-        if (r.gear && s.ropes[i].on) ring(r.a[0], r.a[1], 29, this.newPart.includes('gear2'));
-      });
-    }
-    d.ropes.forEach((r, i) => {
-      const [x, y] = r.a,
-        q = s.ropes[i];
-      if (r.gear) {
-        if (q.to !== q.len && q.on) this.spin[i] += dt * 4 * (q.to < q.len ? 1 : -1);
-        g.save();
-        g.translate(x, y);
-        g.rotate(this.spin[i]);
-        g.beginPath();
-        for (let j = 0; j < 40; j++) {
-          const a = (j / 40) * 6.283,
-            z = j % 5 < 3 ? 27 : 20;
-          g.lineTo(Math.cos(a) * z, Math.sin(a) * z);
-        }
-        g.closePath();
-        g.fillStyle = '#eec48f';
-        g.fill();
-        g.lineWidth = 3;
-        g.strokeStyle = '#8a5a48';
-        g.stroke();
-        g.restore();
-      } else {
-        g.beginPath();
-        g.arc(x, y, 19, 0, 7);
-        const w = g.createRadialGradient(x - 6, y - 7, 2, x, y, 20);
-        w.addColorStop(0, '#dcae7e');
-        w.addColorStop(1, '#a87349');
-        g.fillStyle = w;
-        g.fill();
-        g.lineWidth = 3;
-        g.strokeStyle = '#8a5a48';
-        g.stroke();
-      }
-      g.beginPath();
-      g.arc(x, y, 11, 0, 7);
-      g.fillStyle = r.gear ? '#9db4c8' : '#eec48f';
-      g.fill();
-      g.lineWidth = 3;
-      g.strokeStyle = '#8a5a48';
-      g.stroke();
-    });
     s.ropes.forEach(r => {
       if (r.on) this.rope(g, this.ropePts(r, s.x, s.y));
     });
@@ -938,7 +952,7 @@ const Snapper = {
         q.x += vx;
         q.y += vy + 900 * dt * dt;
       });
-      if (!l.pin && !s.end) {
+      if (!l.pin && !s.fed) {
         l.p[0].x = s.x;
         l.p[0].y = s.y;
       }
@@ -966,83 +980,48 @@ const Snapper = {
       );
     }
     this.loose = this.loose.filter(l => l.t < 1.5);
-    s.ropes.forEach((r, i) => {
-      if (!r.on) return;
-      const [x, y] = d.ropes[i].a;
-      g.beginPath();
-      g.arc(x, y - 2, 9, 0, 7);
-      const w = g.createRadialGradient(x - 3, y - 6, 1, x, y - 2, 10);
-      w.addColorStop(0, d.ropes[i].gear ? '#dbe7f1' : '#ffe3b5');
-      w.addColorStop(1, d.ropes[i].gear ? '#86a3bd' : '#d9a267');
-      g.fillStyle = w;
-      g.fill();
-      g.lineWidth = 2.6;
-      g.strokeStyle = '#7d4d3d';
-      g.stroke();
-    });
-    if (!s.end) {
+    d.ropes.forEach((r, i) => this.bow(g, ...r.a, s.ropes[i].on, s.ropes[i].on && caught(...r.a)));
+    if (!s.fed) {
       const sway = Math.max(-0.5, Math.min(0.5, s.vx * 0.0012));
       g.save();
       g.translate(s.x, s.y);
       g.rotate(sway);
+      this.brolly += ((s.loose ? (s.rest ? 0.25 : 1) : 0) - this.brolly) * Math.min(1, dt * 9);
+      if (this.brolly > 0.04) this.umbrella(g, this.brolly);
       g.drawImage(this.bun(), -37, -49, 74, 84.6);
       g.restore();
     }
-    if (!s.end && !this.demo && this.newPart.length && !this.at) {
-      const q: Part | null = this.newPart.includes('gear2')
-        ? ['gear', d.ropes.findIndex(r => r.gear)]
-        : this.newPart.includes('puff2')
-          ? ['puff', 0]
-          : null;
-      if (q) {
-        const [x, y] = this.spot(...q);
-        this.hand(g, x + 2, y + 3 + Math.abs(Math.sin(Flat.t * 4)) * 9, 1.05);
-      }
+    this.gusts(g, dt);
+    if (aim && !this.over) this.ray(g, aim, !this.aim);
+    if (!this.over || this.nim.choo) this.nimbus(g, dt);
+    // The first level asks for a tap with a hand.
+    if (this.level === 0 && !this.demo && !this.over && !aim && s.sneezes < 1) {
+      const y = d.ropes[0].a[1];
+      this.hand(g, d.ropes[0].a[0] > 180 ? 262 : 98, y + 4 + Math.abs(Math.sin(Flat.t * 4)) * 9, 1.05);
     }
-    if (this.demo && !this.over) this.hints(g);
-    this.trail = this.trail.filter(p => Flat.t - p[2] < 0.16);
-    if (this.trail.length > 1)
-      for (let i = 1; i < this.trail.length; i++) {
-        g.lineWidth = (11 * i) / this.trail.length;
-        g.strokeStyle = '#ffffffd8';
-        g.beginPath();
-        g.moveTo(this.trail[i - 1][0], this.trail[i - 1][1]);
-        g.lineTo(this.trail[i][0], this.trail[i][1]);
-        g.stroke();
-      }
+    if (this.demo && !this.lost && !this.over) this.hints(g);
     if (eat) this.eaten += dt;
     g.restore();
   },
   finish() {
     this.over = true;
-    const n = this.sim.got.filter(Boolean).length;
-    if (this.sim.end === 'fed') {
-      this.eaten = 0.01;
-      const [x, y] = this.def.crit;
-      Sound.eat();
-      App.buzz([20, 40, 20]);
-      Flat.burst(this.ox + x * this.k, this.oy + y * this.k, 'heart', 9, 190);
-      Flat.words('Yum!', this.ox + x * this.k, this.oy + (y - 90) * this.k);
-      Flat.later(1000, () =>
-        App.win('snack', this.level, n, n === 3 ? 'Every last crumb!' : 'Fed and happy. There were more stars to catch.')
-      );
-    } else {
-      Sound.undo();
-      this.tries++;
-      if (this.tries === 3) App.say('Stuck? Tap Show me for the path.', 4000);
-      Flat.later(450, () => this.reset());
-    }
+    const { stars, sneezes } = this.sim,
+      par = this.def.par,
+      [x, y] = this.def.crit;
+    this.aim = this.ghost = null;
+    this.eaten = 0.01;
+    Sound.eat();
+    App.buzz([20, 40, 20]);
+    Flat.burst(this.ox + x * this.k, this.oy + y * this.k, 'heart', 9, 190);
+    Flat.words('Yum!', this.ox + x * this.k, this.oy + (y - 90) * this.k);
+    Flat.later(1000, () =>
+      App.win(
+        'snack',
+        this.level,
+        stars,
+        stars === 3 ? `Fed in ${sneezes} sneezes. Bless you, Nimbus!` : `Fed in ${sneezes} sneezes. ${par} can be enough for three stars.`
+      )
+    );
   }
 };
 Modes.snack = Snapper;
-function cross(a: Spot, b: Spot, c: Spot, d: Spot) {
-  const o = (p: Spot, q: Spot, r: Spot) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  return (
-    o(a, b, c) * o(a, b, d) <= 0 &&
-    o(c, d, a) * o(c, d, b) <= 0 &&
-    Math.max(a[0], b[0]) + 1 >= Math.min(c[0], d[0]) &&
-    Math.max(c[0], d[0]) + 1 >= Math.min(a[0], b[0]) &&
-    Math.max(a[1], b[1]) + 1 >= Math.min(c[1], d[1]) &&
-    Math.max(c[1], d[1]) + 1 >= Math.min(a[1], b[1])
-  );
-}

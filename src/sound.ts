@@ -83,9 +83,10 @@ export const Sound = {
     this.note(1900, 500, 0.07, 'sawtooth', 0.06);
     this.note(330, 180, 0.14, 'triangle', 0.16, 0.02);
   },
-  puff() {
-    this.note(240, 90, 0.25, 'sawtooth', 0.05);
-    this.note(520, 200, 0.22, 'sine', 0.1);
+  achoo() {
+    this.note(420, 760, 0.07, 'sine', 0.12);
+    this.note(820, 130, 0.24, 'sawtooth', 0.06, 0.06);
+    this.note(520, 200, 0.26, 'sine', 0.1, 0.07);
   },
   boing() {
     this.note(170, 520, 0.16, 'sine', 0.22);

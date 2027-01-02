@@ -35,7 +35,7 @@ Tap or drag with a finger, or use a mouse on a laptop. All five games are open f
 | --- | --- |
 | **Crate Rescue** | Tap a cube and it flies the way its arrow points. Drag to spin the crate, clear a path and free the animal before you run out of moves. |
 | **Critter Stacks** | Drag a stack onto the board. Touching stacks with the same animal on top hop together. |
-| **Snack Snapper** | Swipe across the ropes to drop the snack to the hungry animal, collecting stars on the way. Tap bellows to puff it along and gears to wind a rope in or out. Mushrooms bounce it by themselves. |
+| **Snack Snapper** | Play as Nimbus. Tap the left or right side and he sneezes across from there, undoing bows and blowing the snack along under its paper umbrella. Use few sneezes to feed the hungry animal. Boards stop a sneeze, pinwheels blow upwards and mushrooms bounce. |
 | **Tray Trio** | Tap the bright tiles to pack them in the suitcase. Three alike clear, so don't let it fill up. |
 | **Critter Drop** | Slide to aim and let go to drop. Two alike snuggle into a bigger friend. |
 

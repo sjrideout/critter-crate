@@ -89,7 +89,7 @@ export interface Hud {
 export const MODES: [id: ModeId, name: string, what: string, gives: string][] = [
   ['crate', 'Crate Rescue', 'Free the animal', 'new animals'],
   ['stacks', 'Critter Stacks', 'Reunite families', 'relatives'],
-  ['snack', 'Snack Snapper', 'Cut the rope', 'hearts'],
+  ['snack', 'Snack Snapper', 'Aim the sneeze', 'hearts'],
   ['trio', 'Tray Trio', 'Pack three alike', 'meadow things'],
   ['drop', 'Critter Drop', 'Drop and snuggle', 'cloud fluff']
 ];

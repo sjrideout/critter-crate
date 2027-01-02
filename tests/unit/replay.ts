@@ -39,16 +39,12 @@ export function replay(G: any) {
 
   const snack = G.SNACK_LEVELS.map((def: any) => {
     const s = new G.SnackSim(def);
-    const plan = def.plan.slice().sort((a: any, b: any) => a[0] - b[0]);
     let i = 0;
-    while (!s.end && s.t < 20) {
-      while (i < plan.length && plan[i][0] <= s.t) {
-        s.act(plan[i][1], plan[i][2]);
-        i++;
-      }
+    while (!s.fed && s.t < 20) {
+      while (i < def.plan.length && def.plan[i][0] <= s.t) s.sneeze(def.plan[i][1], def.plan[i++][2]);
       s.step();
     }
-    return [s.end, s.got.filter(Boolean).length, r6(s.t), r6(s.x), r6(s.y)];
+    return [s.fed, s.stars, r6(s.t), r6(s.x), r6(s.y)];
   });
 
   const drop = Array.from({ length: 12 }, (_, seed) => {
